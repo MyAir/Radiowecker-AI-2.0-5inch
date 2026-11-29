@@ -26,6 +26,20 @@
 ## 2026-11-29 — OTA upload (verified)
 - `powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target upload -Environment matouch5_ota [-UploadPort <ip>]` flashes over WiFi (`radiowecker5.local`, port 3232); use it instead of USB whenever the board is on the strong power supply. Details: `domain/network-ota.md`
 
+## 2026-11-29 — USB recovery after a failed OTA (verified)
+- Board in bootloader and serial upload fails: `upload_speed` 921600 was too fast over the CP210x (COM3); 115200 works (`platformio.ini`, ~2.5 min flash). esptool `flash_id` at 115200 is a quick link test.
+- `-D LCD_ISR_HIGH_PRIORITY` (LovyanGFX level-3 IRAM VSYNC ISR) gave frames=0 and OTA transfers that stalled at 20-78% and rebooted the board; flag is now removed. Stock ISR: jitter <100 µs idle.
+- Each env has its own `.pio/libdeps/<env>`; reinstall LovyanGFX there (`pio pkg install -e <env>`) so the pre-script re-patches it.
+
+## 2026-11-29 — VSYNC back porch (verified visually on the alarm panel via Settings > Debug)
+- `vsync_back_porch` in `include/lgfx_config.h`: 8 = baseline glitch, 24 worse than 40, 40 best (frame ≈29.07 ms, cold start OK), 100 worse (≈32.4 ms). Keep 40. Glitch is smaller but not gone.
+- Remaining ideas: throttle SD/decoder bursts, move audio/WiFi to core 0.
+
+## 2026-11-29 — VSYNC ISR priority experiment: dead end (verified over USB)
+- Patched LovyanGFX allocation (`scripts/patch_lovyangfx.py`, `-D LCD_ISR_HIGH_PRIORITY`) with error capture: level 3/2 and level 1 IRAM, shared or exclusive, all return `ESP_ERR_NOT_FOUND` (261) on this stack; only the stock shared level-1 allocation works. The earlier frames=0 was the old patch ignoring that failure. Flag removed; counters stay (`/api/display`: frames, jitter, `isrFlagSet`, `isrErr`).
+- Playback jitter with the stock ISR: 100-500 µs, max gap ~0.6 ms vs <100 µs idle.
+- Upload speed 921600 works again over USB (the earlier failure was transient).
+
 ## 2026-11-29 — Hardware reset
 - Reset the board by pulling DTR low and then back high on the serial port (COM3, CP2104 bridge)
 - Why: no need to press the reset button or replug USB; useful to restart the firmware (e.g. after a monitor session) without reflashing. Source: user

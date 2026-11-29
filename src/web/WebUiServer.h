@@ -64,6 +64,7 @@ private:
 
     void _apiStatus();
     void _apiSensors();
+    void _apiDisplay();
     void _apiSystem();
     void _apiNtpSync();
     void _apiReboot();

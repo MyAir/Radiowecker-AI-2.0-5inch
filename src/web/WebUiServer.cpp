@@ -147,6 +147,7 @@ void WebUiServer::_handle() {
         // Fixed paths
         if (uri == "/api/status"            && m == HTTP_GET)  return _apiStatus();
         if (uri == "/api/sensors"           && m == HTTP_GET)  return _apiSensors();
+        if (uri == "/api/display"           && m == HTTP_GET)  return _apiDisplay();
         if (uri == "/api/system"            && m == HTTP_GET)  return _apiSystem();
         if (uri == "/api/system/ntp-sync"   && m == HTTP_POST) return _apiNtpSync();
         if (uri == "/api/system/reboot"     && m == HTTP_POST) return _apiReboot();
@@ -260,6 +261,40 @@ bool WebUiServer::_readJsonBody(JsonDocument& doc) {
         return false;
     }
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// /api/display — VSYNC interrupt jitter of the RGB panel (see scripts/patch_lovyangfx.py)
+// ---------------------------------------------------------------------------
+extern "C" {
+    extern volatile uint32_t rw_vs_count;
+    extern volatile uint32_t rw_vs_min_gap;
+    extern volatile uint32_t rw_vs_max_gap;
+    extern volatile uint32_t rw_vs_dev[4];
+    extern volatile int32_t  rw_vs_flagset;
+    extern volatile int32_t  rw_vs_err[4];
+}
+
+void WebUiServer::_apiDisplay() {
+    JsonDocument doc;
+    doc["frames"]   = rw_vs_count;
+    doc["minGapUs"] = rw_vs_min_gap;
+    doc["maxGapUs"] = rw_vs_max_gap;
+    JsonObject dev = doc["jitterVsMin"].to<JsonObject>();
+    dev["under100us"] = rw_vs_dev[0];
+    dev["100to500us"] = rw_vs_dev[1];
+    dev["500usTo2ms"] = rw_vs_dev[2];
+    dev["over2ms"]    = rw_vs_dev[3];
+    doc["audioPlaying"] = _audio->isPlaying();
+    doc["isrFlagSet"]   = rw_vs_flagset;   // index into the tried flag sets; last index = stock fallback, -1 = none allocated (display restart dead!)
+    doc["isrErr"]       = String(rw_vs_err[0]) + "," + String(rw_vs_err[1]) + "," + String(rw_vs_err[2]);
+    if (_server.hasArg("reset")) {
+        rw_vs_count = 0; rw_vs_min_gap = 0xFFFFFFFFu; rw_vs_max_gap = 0;
+        for (int i = 0; i < 4; ++i) rw_vs_dev[i] = 0;
+        doc["reset"] = true;
+    }
+    String body; serializeJson(doc, body);
+    _sendJson(200, body);
 }
 
 // ---------------------------------------------------------------------------

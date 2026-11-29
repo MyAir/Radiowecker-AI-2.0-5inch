@@ -44,19 +44,24 @@ assets, MP3s) lives on the SD card. The code is migrated from the 4.3" Radioweck
 | Backlight (PWM) | 10, **inverted** (duty 0 = brightest) | verified |
 | microSD (SD_MMC 1-bit) | CMD 11, CLK 12, D0 13 | verified |
 | I2S audio | DOUT 19, BCLK 20, LRC 2 (GPIO 19/20 are the native-USB pins, USB CDC stays off) | verified |
-| Mabee I2C sensors | SDA 17, SCL 18 (shared with the touch controller), SGP30 0x58, SHT31 0x44 | verified on the bus (SGP30 works; SHT31 answers but measurements are invalid) |
+| Mabee I2C sensors | SDA 17, SCL 18 (shared with the touch controller), SGP30 0x58, SHT31 0x44 (one combined unit, needs a steady 3.3 V supply) | verified (both sensors work) |
 
 ### Notes on the hardware
 
 - **Backlight:** active-low PWM. The minimum usable level is **10** (of 255, about 40 of 1023); below that the screen goes (nearly) black.
 - **Power:** during MP3 playback the board draws enough current to **brown out on weak USB ports or thin cables**
   (random crashes, resets, wrong I2S rates). Use a good cable and a 5 V / ≥ 2 A supply; OTA lets you flash without the PC connection.
-- **Mabee I2C bus:** the SGP30 (0x58) and SHT31 (0x44) share the bus with the touch controller. Do not copy `/iaq_baseline.json` from another sensor:
+- **Mabee I2C bus:** the SGP30 (0x58) and SHT31 (0x44) share the bus with the touch controller and need a steady **3.3 V** supply; with an
+  under-voltage the SHT31 answers on the bus but returns invalid measurements (temperature and humidity show `--`). Do not copy `/iaq_baseline.json` from another sensor:
   a foreign baseline makes the SGP30 report wrong CO₂/TVOC values for hours. `http://<deviceName>.local/api/sensors` shows an I2C scan and
   raw sensor data for diagnosis.
 - **Display glitch while audio plays:** the RGB panel is scanned from PSRAM, which the MP3 decoder competes for.
   A 15 MHz pixel clock on the arduino-esp32 2.0.17 stack is the current compromise. LovyanGFX divides 240 MHz, so only 16 / 15 / 12 MHz give a clean
   clock: 12 MHz makes the panel show its colour test pattern, 14 MHz (fractional divider) did so after a cold power-up, 16 MHz glitches more.
+  The vertical back porch is 40 lines (`include/lgfx_config.h`): it gives the LovyanGFX VSYNC interrupt more time to restart the DMA.
+  Tested on the alarm panel: 40 was best, 24 and 8 were worse, 100 was worse again. A glitch remains during playback.
+  The VSYNC interrupt cannot be given a higher priority (`esp_intr_alloc` returns `ESP_ERR_NOT_FOUND` for every level 2/3, IRAM or exclusive request).
+  `http://<deviceName>.local/api/display` shows the VSYNC interrupt count and jitter (`?reset=1` clears them).
 
 ## Software stack
 

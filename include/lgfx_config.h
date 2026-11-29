@@ -60,7 +60,7 @@ public:
             cfg.vsync_polarity    = 0;
             cfg.vsync_front_porch = 8;
             cfg.vsync_pulse_width = 4;
-            cfg.vsync_back_porch  = 8;
+            cfg.vsync_back_porch  = 40;   // time budget for the VSYNC ISR to restart the DMA (40 was the best of 8/24/40/100 on the alarm panel)
             cfg.pclk_idle_high    = 1;
 
             _bus_instance.config(cfg);
