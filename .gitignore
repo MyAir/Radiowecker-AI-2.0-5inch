@@ -9,6 +9,9 @@ build/
 # reference-project
 reference-project/
 
+# SD
+sd/
+
 # VS Code
 .vscode/
 

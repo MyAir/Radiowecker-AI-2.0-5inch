@@ -1,32 +1,18 @@
-# General — Radiowecker-AI-2.0 Conventions
+# General — Project Facts
 
-## 2026-05-15 — Naming & Structure
-- Module headers in `include/` (hardware config, LGFX, lv_conf), source in `src/`
-- One subdirectory per module: `alarm/`, `audio/`, `display/`, `network/`, `sensors/`, `time/`
-- All pin/address defines live in `include/HardwareConfig.h` — never scatter magic numbers
-- UI screens are built directly with LVGL v9 API inside `src/display/` — no EEZ Studio
+## 2026-11-29 — Project & Hardware
+- Project: pioarduino (PlatformIO) project for the Makerfabs Matouch ESP32-S3 Parallel TFT with Touch 5" (Radiowecker-AI-2.0-5inch)
+- Why: memory was cleared and restarted from scratch for this 5" board; earlier notes (4.3" board) no longer apply
+- Hardware details (pins, specs): see `domain/matouch-5inch-hardware.md`
 
-## 2026-05-15 — Code Style
-- C++17, `#pragma once` guards, `nullptr` not `NULL`
-- Prefer `static_cast<>` over C-style casts
-- Module instances declared in `main.cpp`, passed by reference where needed
-- Debug output via `Serial.printf("[Module] message\n")`
+## 2026-11-29 — Reference Sources
+- Manufacturer GitHub repo: https://github.com/Makerfabs/Matouch_ESP32-S3_Parallel_TFT_with_Touch_5/tree/main
+- Manufacturer wiki: https://wiki.makerfabs.com/Matouch_ESP32-S3_Parallel%20_TFT_with_Touch_5%27%27.html
+- Why: authoritative source for pinout, display/touch drivers, and demo code
 
-## 2026-05-16 — Project Architecture
-
-### Class Roles (updated 2026-05-18)
-- `DisplayManager::begin()` — inits LGFX + LVGL, `lv_tick_set_cb(millis)`, allocs 40-line PSRAM render buf, creates VSYNC binary semaphore
-- `DisplayManager::loop()` — takes VSYNC semaphore (non-blocking), calls `lv_timer_handler()` once per VSYNC (~60 Hz)
-- `MainScreen` — owns all LVGL widgets; `create()`, `updateTime(tm&)`, `updateWifi(ssid, ip, pct)`
-
-### Main Screen Layout (800×480)
-- Status bar: y=0, h=28, bg=#1A1A1A, text=#AAAAAA, font 14
-- Clock panel: x=0, y=28, w=580, h=370 — date(24), time(48), next alarm(16), bg=#8B2020 text
-- Sensor strip: x=0, y=398, w=580, h=82 — TEMP, HUM, CO2, TVOC columns
-- Weather panel: x=580, y=28, w=220, h=452 — 4 stacked tiles (current h=140, 3× forecast h=100)
-
-### Key Patterns
-- WiFi quality: `quality = 2 * (RSSI + 100)`, clamp 0–100
-- German weekday lookup: wday 0=Sonntag … 6=Samstag
-- UTF-8: degree sign = `"\xc2\xb0\x43"`, ä = `\xc3\xa4`, ü = `\xc3\xbc`
-- WiFi SSID: capture `WiFi.SSID()` in `String` before `.c_str()` (avoids dangling pointer)
+## 2026-11-29 — Current repo state
+- Migrated to pioarduino (env `matouch5`, arduino-esp32 3.2.1); old 4.3" code, `include/HardwareConfig.h`, LovyanGFX config and `scripts/` patches were deleted
+- Firmware is currently the brightness-slider app (backlight inverted, minimum level 40): see `domain/brightness-slider-app.md`
+- Build/upload workflow and fixes: see `tools/build-toolchain.md`
+- Old 4.3" code is still in git (`ab10024 Initial commit`) and in `reference-project/Radiowecker-AI-2.0`
+- 4.3" pin assignments (backlight 44, SPI SD, I2S) do not apply to the 5" board — use `domain/matouch-5inch-hardware.md`

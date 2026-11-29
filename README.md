@@ -1,83 +1,98 @@
-# Radiowecker AI 2.0
+# Radiowecker AI 2.0 — 5" edition
 
-Radio alarm clock firmware for the **Makerfabs MaTouch ESP32-S3 Parallel TFT 4.3" V3.1**,
-built with PlatformIO + Arduino + LVGL 9 + LovyanGFX.
+Firmware for the **Makerfabs Matouch ESP32-S3 Parallel TFT with Touch 5"** (E32S3RGB5),
+built with PlatformIO (pioarduino) + Arduino + LVGL 8.
+
+The project is being rebuilt from scratch for this board. The current firmware is a
+brightness-slider demo (based on the manufacturer's `Brightness_5inch` example) that
+proves display, touch and backlight work; the radio alarm clock features will be built on top of it.
+
+- Manufacturer repo: <https://github.com/Makerfabs/Matouch_ESP32-S3_Parallel_TFT_with_Touch_5>
+- Manufacturer wiki: <https://wiki.makerfabs.com/Matouch_ESP32-S3_Parallel%20_TFT_with_Touch_5%27%27.html>
 
 ## Hardware
 
-| Component | Interface | Pins |
-|-----------|-----------|------|
-| ST7262 4.3" IPS 800×480 | RGB565 parallel | see `include/HardwareConfig.h` |
-| GT911 capacitive touch | I2C_NUM_1 (polling) | SDA 17, SCL 18, RST 38 |
-| Backlight PWM | GPIO 44, **inverted** | R29 hardware mod |
-| SGP30 TVOC/eCO2 | I2C (Wire1) | 0x58 |
-| SHT31 Temp/Humidity | I2C (Wire1) | 0x44 |
-| Light sensor (Mabee GPIO) | ADC | GPIO 22 |
-| SD card | SPI | CS 10, MOSI 11, SCK 12, MISO 13 |
-| I2S DAC (e.g. MAX98357A) | I2S | BCLK 20, LRCLK 19, DOUT 2* |
+| Component | Details |
+|-----------|---------|
+| MCU | ESP32-S3-WROOM-1-N16R8: 16 MB flash, 8 MB OPI PSRAM, WiFi + Bluetooth 5 |
+| Display | 5" IPS, 800×480, RGB565 parallel (16 data lines), 16 MHz pixel clock |
+| Touch | GT911, 5-point capacitive, I2C |
+| USB | 2× USB-C: CP2104 UART bridge (used for flashing/monitor) and native USB |
+| Storage | microSD slot, SD_MMC 1-bit |
+| Extras | Flash + reset buttons, Mabee connectors (1× I2C, 1× GPIO) |
 
-*GPIO 19/20 are USB D±. Disable USB CDC (`-DARDUINO_USB_CDC_ON_BOOT=0`) or reroute I2S
-to other free GPIOs if native USB is needed.*
+### Pin assignment
+
+| Function | GPIO | Status |
+|----------|------|--------|
+| RGB control | DE 40, VSYNC 41, HSYNC 39, PCLK 42 | verified |
+| RGB red R0–R4 | 45, 48, 47, 21, 14 | verified |
+| RGB green G0–G5 | 5, 6, 7, 15, 16, 4 | verified |
+| RGB blue B0–B4 | 8, 3, 46, 9, 1 | verified |
+| Display timing | porches 8, pulse width 4, polarity 0, pclk active-negative | verified |
+| Touch (I2C_NUM_1, 400 kHz) | SDA 17, SCL 18, RST 38, INT not connected (polled) | verified |
+| Backlight (PWM) | 10 | verified, **inverted** |
+| microSD (SD_MMC 1-bit) | CMD 11, CLK 12, D0 13 | manufacturer demo, untested here |
+| I2S audio | DOUT 19, BCLK 20, LRC 2 | manufacturer demo, untested here |
+
+### Backlight behaviour
+
+- The backlight is **active-low**: PWM duty 0 is brightest, maximum duty is dimmest.
+  The firmware inverts the value so the slider works naturally (left = dim, right = bright).
+- The **minimum usable level is 40** (of 1023). Below that the screen goes (nearly) black,
+  so the slider range is limited to 40–1023.
+- 10-bit PWM at 5 kHz.
 
 ## Software Stack
 
-| Library | Purpose |
-|---------|---------|
-| lovyan03/LovyanGFX 1.2.7 | Display driver + GT911 touch |
-| lvgl/lvgl 9.2.2 | UI framework (`lv_conf.h` in `include/`) |
-| earlephilhower/ESP8266Audio | Internet radio streaming + SD MP3 via I2S |
-| bblanchon/ArduinoJson 7 | Config persistence on LittleFS |
-| arduino-libraries/NTPClient | NTP time sync |
-| adafruit/Adafruit SGP30 Sensor | TVOC & eCO2 |
-| adafruit/Adafruit SHT31 Library | Temperature & Humidity |
+| Component | Version / purpose |
+|-----------|-------------------|
+| pioarduino platform | 54.03.21 (arduino-esp32 3.2.1) |
+| moononournation/GFX Library for Arduino | ^1.6.0 (resolved 1.7.0) — RGB panel driver |
+| tamctec/TAMC_GT911 | ^1.0.2 — touch |
+| lvgl/lvgl | 8.3.11 — UI (`include/lv_conf.h`) |
 
 ## Project Structure
 
 ```
 include/
-├── HardwareConfig.h    ← all pin/address definitions
-├── lgfx_config.h       ← LovyanGFX LGFX class (panel + touch + backlight)
-└── lv_conf.h           ← LVGL 9.2.2 configuration
-src/
-├── main.cpp
-├── config.h            ← project-level defaults (NTP, file paths…)
-├── alarm/              ← AlarmManager — scheduling & LittleFS persistence
-├── audio/              ← AudioPlayer  — I2S streaming & SD playback
-├── display/            ← DisplayManager — LGFX + LVGL init, flush & touch
-├── network/            ← NetworkManager — WiFi (creds from LittleFS)
-├── sensors/            ← SensorManager — SGP30, SHT31, light sensor
-└── time/               ← TimeManager  — NTP sync
+└── lv_conf.h           ← LVGL 8.3.11 configuration (16-bit colour, no byte swap)
 lib/
-└── ui/                 ← EEZ Studio generated files (DO NOT EDIT MANUALLY)
-data/
-└── config.json         ← WiFi creds, audio settings, alarms (uploaded to LittleFS)
-partitions.csv          ← 16 MB: OTA×2 + LittleFS 3.9 MB
+└── ui/                 ← SquareLine Studio export (do not edit by hand)
+src/
+├── main.cpp            ← display, LVGL, touch input, backlight control
+└── touch.h             ← GT911 init/reset
+partitions.csv          ← 16 MB: OTA×2 + LittleFS
+platformio.ini          ← env `matouch5`
+.claude/tools/build.ps1 ← build/upload/monitor helper
 ```
 
-## Getting Started
+## Build, Upload, Monitor
 
-1. Copy `data/config.json` and fill in your WiFi credentials.
-2. Build & flash:
-   ```powershell
-   pio run
-   try { taskkill /F /IM pio.exe /T > $null 2>&1 } catch { } ; pio run -t upload
-   ```
-3. Upload filesystem:
-   ```
-   pio run -t uploadfs
-   ```
-4. Monitor serial output:
-   ```
-   pio run -t monitor
-   ```
-5. Reset via monitor: `Ctrl+T` then `Ctrl+D` (twice if needed).
+Use the helper script (it wraps `pio`, stops a running serial monitor before upload and
+returns pio's exit code). The system execution policy usually blocks scripts, so run it with `-ExecutionPolicy Bypass`:
 
-## EEZ Studio UI Integration
+```powershell
+powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1                      # build
+powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target upload       # flash over COM (CP2104)
+powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target monitor      # serial monitor, 115200
+powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target clean
+```
 
-The UI is designed in EEZ Studio and auto-generated into `lib/ui/`. **Never edit files
-under `lib/ui/` manually.** To add interactive behaviour:
+- Add `-LogFile build_out.txt` to also write the output to a UTF-8 log file.
+- The build prints a harmless `esp_idf_size: error: unrecognized arguments: --ng` line; check for `[build.ps1] SUCCESS`.
+- To reset the board without reflashing, pull **DTR low and back high** on the serial port.
+- Serial output goes through the CP2104 UART bridge (not native USB CDC).
 
-1. In EEZ Studio, add an event on the target widget and choose *Native User Action*.
-2. Name the action (e.g. `volume_up`). EEZ Studio will call `action_volume_up()` in C++.
-3. Implement `action_volume_up()` in your own source file.
+### Toolchain notes
 
+- PlatformIO's own Python environment must use `click<8.2` (`~\.platformio\penv\Scripts\python.exe -m pip install "click<8.2"`);
+  click 8.3 breaks esptool 5 in the bootloader step.
+- `build.ps1` forces UTF-8 for Python output; esptool's progress bar otherwise crashes on piped output and uploads hang.
+- Only one program can hold the COM port: close any other serial monitor before flashing.
+
+## UI
+
+The UI is designed in SquareLine Studio and exported to `lib/ui/` — do not edit those files manually.
+App behaviour is added in `src/main.cpp` (for example the slider's backlight callback and
+its 40–1023 range, which is set in code so a re-export does not overwrite it).

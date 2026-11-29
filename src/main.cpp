@@ -1,159 +1,115 @@
 #include <Arduino.h>
-#include <SD.h>
-#include <SPI.h>
-#include <LittleFS.h>
+#include <lvgl.h>
+#include <Arduino_GFX_Library.h>
+#include <ui.h>
+#include "touch.h"
 
-#include "config.h"
-#include "serial_safe.h"
-#include "display/DisplayManager.h"
-#include "display/MainScreen.h"
-#include "network/NetworkManager.h"
-#include "time/TimeManager.h"
-#include "audio/AudioPlayer.h"
-#include "alarm/AlarmManager.h"
-#include "sensors/SensorManager.h"
+#define GFX_BL 10
 
-// Global Serial mutex (declared extern in serial_safe.h)
-SemaphoreHandle_t g_serial_mutex = nullptr;
+#define BL_PWM_FREQ 5000
+#define BL_PWM_BITS 10
+#define BL_PWM_MAX 1023 // matches slider range 0..1023
+#define BL_LEVEL_MIN 40 // below this the screen goes fully black
 
-// ---------------------------------------------------------------------------
-// Module instances
-// ---------------------------------------------------------------------------
-DisplayManager display;
-MainScreen     mainScreen;
-WiFiConnector network;
-TimeManager    timeManager;
-AudioPlayer    audio;
-AlarmManager   alarms;
-SensorManager  sensors;
+static const uint16_t screenWidth = 800;
+static const uint16_t screenHeight = 480;
 
-// ---------------------------------------------------------------------------
-// Sensor poll interval
-// ---------------------------------------------------------------------------
-static constexpr uint32_t SENSOR_INTERVAL_MS = 5000;
-static uint32_t s_lastSensorMs = 0;
-static uint32_t s_lastUiMs     = 0;
+static lv_disp_draw_buf_t draw_buf;
+static lv_color_t buf[screenWidth * screenHeight / 10];
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-static int wifiQuality() {
-    if (!network.isConnected()) return 0;
-    const int rssi = WiFi.RSSI();
-    if (rssi <= -100) return 0;
-    if (rssi >= -50)  return 100;
-    return 2 * (rssi + 100);
+Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
+    40 /* DE */, 41 /* VSYNC */, 39 /* HSYNC */, 42 /* PCLK */,
+    45 /* R0 */, 48 /* R1 */, 47 /* R2 */, 21 /* R3 */, 14 /* R4 */,
+    5 /* G0 */, 6 /* G1 */, 7 /* G2 */, 15 /* G3 */, 16 /* G4 */, 4 /* G5 */,
+    8 /* B0 */, 3 /* B1 */, 46 /* B2 */, 9 /* B3 */, 1 /* B4 */,
+    0 /* hsync_polarity */, 8 /* hsync_front_porch */, 4 /* hsync_pulse_width */, 8 /* hsync_back_porch */,
+    0 /* vsync_polarity */, 8 /* vsync_front_porch */, 4 /* vsync_pulse_width */, 8 /* vsync_back_porch */,
+    1 /* pclk_active_neg */, 16000000 /* prefer_speed */);
+
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+    screenWidth, screenHeight, rgbpanel, 0 /* rotation */, true /* auto_flush */);
+
+// Backlight is active-low: duty 0 = brightest, max duty = dimmest
+static void set_backlight(int32_t level)
+{
+    ledcWrite(GFX_BL, BL_PWM_MAX - constrain(level, BL_LEVEL_MIN, BL_PWM_MAX));
 }
 
-// ---------------------------------------------------------------------------
-// setup()
-// ---------------------------------------------------------------------------
-void setup() {
-    Serial.begin(115200);
-    serial_safe_begin();
-    // Wait up to 5 s for the USB CDC host to enumerate so the full panic
-    // trace is captured even in a fast boot-loop.  Remove after debugging.
+static void brightness_slider_cb(lv_event_t *e)
+{
+    lv_obj_t *slider = lv_event_get_target(e);
+    set_backlight(lv_slider_get_value(slider));
+}
+
+static void my_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *color_p)
+{
+    uint32_t w = (area->x2 - area->x1 + 1);
+    uint32_t h = (area->y2 - area->y1 + 1);
+
+    gfx->draw16bitRGBBitmap(area->x1, area->y1, (uint16_t *)&color_p->full, w, h);
+
+    lv_disp_flush_ready(disp);
+}
+
+static void my_touchpad_read(lv_indev_drv_t *indev_driver, lv_indev_data_t *data)
+{
+    ts.read();
+    if (ts.isTouched)
     {
-        uint32_t t0 = millis();
-        while (!Serial && millis() - t0 < 5000) delay(10);
+        data->state = LV_INDEV_STATE_PR;
+        data->point.x = ts.points[0].x;
+        data->point.y = ts.points[0].y;
     }
-    serial_safe_println("\n\n=== Radiowecker AI 2.0 ===");
-
-    // Display + LVGL must be first
-    display.begin();
-
-    // SD card
-    SPI.begin(SD_SCK_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_CS_PIN);
-    if (!SD.begin(SD_CS_PIN)) {
-        serial_safe_println("[Main] SD card not found");
-    } else {
-        serial_safe_println("[Main] SD card OK");
-    }
-
-    // LittleFS (alarms, app config)
-    // NOTE: partition label in partitions.csv is "littlefs", not "spiffs"
-    if (!LittleFS.begin(true, "/littlefs", 10, "littlefs")) {
-        serial_safe_println("[Main] LittleFS mount failed");
-    }
-
-    // Environmental sensors (shares I2C bus with touch — Wire1)
-    sensors.begin();
-
-    // Network → NTP (falls back to captive portal if no SD credentials)
-    network.connect();
-    if (network.isPortalActive()) {
-        display.showHotspotScreen(WIFI_AP_SSID);
-    } else {
-        serial_safe_println("[Main] Creating main screen...");
-        mainScreen.create();
-        serial_safe_println("[Main] Main screen created");
-        const String wifiSSID = network.isConnected() ? WiFi.SSID() : "Not Connected";
-        const String wifiIP   = network.isConnected() ? network.localIP() : "---";
-        mainScreen.updateWifi(wifiSSID.c_str(), wifiIP.c_str(), wifiQuality());
-    }
-    if (network.isConnected()) {
-        timeManager.sync();
-    }
-
-    // Audio
-    audio.begin();
-    audio.setVolume(DEFAULT_VOLUME);
-
-    // Alarm manager
-    alarms.begin();
-    alarms.setTriggerCallback([](const Alarm& alarm) {
-        if (alarm.streamUrl.length() > 0) {
-            audio.playStream(alarm.streamUrl.c_str());
-        } else {
-            audio.playStream(DEFAULT_STREAM);
-        }
-    });
-}
-
-// ---------------------------------------------------------------------------
-// loop()
-// ---------------------------------------------------------------------------
-void loop() {
-    // LVGL timer engine (must run every cycle)
-    display.loop();
-
-    // Touch state — read GT911 via Wire1 here (main loop) so it never
-    // conflicts with SensorManager::read() which also uses Wire1.
-    display.pollTouch();
-
-    // Captive portal (no-op once WiFi is connected)
-    network.loop();
-
-    // Audio streaming
-    audio.loop();
-
-    // Time updates
-    timeManager.update();
-
-    // Alarm check
-    alarms.check(timeManager.now());
-
-    // UI update — time and WiFi status (once per second)
-    const uint32_t now = millis();
-    if (now - s_lastUiMs >= 1000) {
-        s_lastUiMs = now;
-        mainScreen.updateTime(timeManager.now());
-        const String wifiSSID = network.isConnected() ? WiFi.SSID() : "Not Connected";
-        const String wifiIP   = network.isConnected() ? network.localIP() : "---";
-        mainScreen.updateWifi(wifiSSID.c_str(), wifiIP.c_str(), wifiQuality());
-    }
-
-    // Sensor poll (rate-limited)
-    if (now - s_lastSensorMs >= SENSOR_INTERVAL_MS) {
-        s_lastSensorMs = now;
-        const SensorManager::Reading r = sensors.read();
-        if (r.valid) {
-            mainScreen.updateSensors(r.temperature, r.humidity, r.eco2, r.tvoc);
-#if LOG_SENSORS
-            serial_safe_printf("[Sensors] T=%.1f°C RH=%.0f%% TVOC=%d eco2=%d light=%d\n",
-                          r.temperature, r.humidity, r.tvoc, r.eco2, r.light);
-#endif
-        }
+    else
+    {
+        data->state = LV_INDEV_STATE_REL;
     }
 }
 
+void setup()
+{
+    Serial.begin(115200);
+    Serial.printf("LVGL V%d.%d.%d\n", lv_version_major(), lv_version_minor(), lv_version_patch());
+
+    lv_init();
+    touch_init();
+
+    gfx->begin();
+    gfx->fillScreen(RGB565_BLACK);
+
+    ledcAttach(GFX_BL, BL_PWM_FREQ, BL_PWM_BITS);
+    set_backlight(BL_PWM_MAX);
+
+    lv_disp_draw_buf_init(&draw_buf, buf, NULL, screenWidth * screenHeight / 10);
+
+    static lv_disp_drv_t disp_drv;
+    lv_disp_drv_init(&disp_drv);
+    disp_drv.hor_res = screenWidth;
+    disp_drv.ver_res = screenHeight;
+    disp_drv.flush_cb = my_disp_flush;
+    disp_drv.draw_buf = &draw_buf;
+    lv_disp_drv_register(&disp_drv);
+
+    static lv_indev_drv_t indev_drv;
+    lv_indev_drv_init(&indev_drv);
+    indev_drv.type = LV_INDEV_TYPE_POINTER;
+    indev_drv.read_cb = my_touchpad_read;
+    lv_indev_drv_register(&indev_drv);
+
+    ui_init();
+
+    // Limit the slider so the backlight can't be dimmed to fully black
+    lv_slider_set_range(ui_Slider1, BL_LEVEL_MIN, BL_PWM_MAX);
+    // Start at full brightness and let the slider control the backlight
+    lv_slider_set_value(ui_Slider1, 1023, LV_ANIM_OFF);
+    lv_event_send(ui_Slider1, LV_EVENT_VALUE_CHANGED, NULL); // updates the value text
+    lv_obj_add_event_cb(ui_Slider1, brightness_slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    Serial.println("Setup done");
+}
+
+void loop()
+{
+    lv_timer_handler();
+    delay(5);
+}
