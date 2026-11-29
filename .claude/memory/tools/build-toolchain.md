@@ -33,7 +33,8 @@
 
 ## 2026-11-29 — VSYNC back porch (verified visually on the alarm panel via Settings > Debug)
 - `vsync_back_porch` in `include/lgfx_config.h`: 8 = baseline glitch, 24 worse than 40, 40 best (frame ≈29.07 ms, cold start OK), 100 worse (≈32.4 ms). Keep 40. Glitch is smaller but not gone.
-- Remaining ideas: throttle SD/decoder bursts, move audio/WiFi to core 0.
+- LVGL draw buffer moved from 2x160 KB PSRAM to 1x64 KB internal RAM (`DisplayManager.cpp`): glitch unchanged, settings menu feels smoother; internal heap ~127 KB free. Audio is already pinned to core 0 (nothing to move). Next: diagnostics to find the trigger (decoder vs I2S vs panel redraws).
+- Tried, no visible effect (reverted): SD mount from a core-0 task (SDMMC ISR on core 0) plus a 16 KB internal-RAM read-ahead buffer for SD playback.
 
 ## 2026-11-29 — VSYNC ISR priority experiment: dead end (verified over USB)
 - Patched LovyanGFX allocation (`scripts/patch_lovyangfx.py`, `-D LCD_ISR_HIGH_PRIORITY`) with error capture: level 3/2 and level 1 IRAM, shared or exclusive, all return `ESP_ERR_NOT_FOUND` (261) on this stack; only the stock shared level-1 allocation works. The earlier frames=0 was the old patch ignoring that failure. Flag removed; counters stay (`/api/display`: frames, jitter, `isrFlagSet`, `isrErr`).

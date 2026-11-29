@@ -43,21 +43,26 @@ void DisplayManager::begin() {
     // LVGL 9 uses lv_tick_set_cb(); the LV_TICK_CUSTOM macro is ignored
     lv_tick_set_cb([]() -> uint32_t { return (uint32_t)millis(); });
 
-    // PARTIAL render mode: LVGL renders dirty rectangles into two PSRAM
-    // scratch buffers; the flush callback pushes them into the panel
-    // framebuffer via writePixels().
-    constexpr uint32_t BUF_LINES = 100;  // 100 lines x 800 px x 2 B = 160 kB per buffer
+    // PARTIAL render mode: LVGL renders dirty rectangles into one scratch
+    // buffer in internal RAM (keeps rendering off the PSRAM bus that the
+    // panel DMA scans); the flush callback pushes it into the panel
+    // framebuffer via writePixels(). Falls back to PSRAM if internal RAM is short.
+    constexpr uint32_t BUF_LINES = 40;   // 40 lines x 800 px x 2 B = 64 kB
     const size_t buf_size_bytes  = (size_t)TFT_WIDTH * BUF_LINES * sizeof(lv_color16_t);
 
-    void* draw_buf1 = ps_malloc(buf_size_bytes);
-    void* draw_buf2 = ps_malloc(buf_size_bytes);
-    if (!draw_buf1 || !draw_buf2) {
-        serial_safe_println("[Display] ERROR: PSRAM draw buffer allocation failed");
+    void* draw_buf1 = heap_caps_malloc(buf_size_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    const char* bufMem = "internal RAM";
+    if (!draw_buf1) {
+        draw_buf1 = ps_malloc(buf_size_bytes);
+        bufMem = "PSRAM";
+    }
+    if (!draw_buf1) {
+        serial_safe_println("[Display] ERROR: draw buffer allocation failed");
         return;
     }
 
     lv_display_t *disp = lv_display_create(TFT_WIDTH, TFT_HEIGHT);
-    lv_display_set_buffers(disp, draw_buf1, draw_buf2, buf_size_bytes,
+    lv_display_set_buffers(disp, draw_buf1, nullptr, buf_size_bytes,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(disp, _lvglFlush);
     lv_display_set_user_data(disp, this);
@@ -67,9 +72,9 @@ void DisplayManager::begin() {
     lv_indev_set_read_cb(touch, _lvglTouch);
     lv_indev_set_user_data(touch, this);
 
-    serial_safe_printf("[Display] LVGL %d.%d.%d, %d x %d, 2x %u B PSRAM draw buffers\n",
+    serial_safe_printf("[Display] LVGL %d.%d.%d, %d x %d, 1x %u B draw buffer in %s\n",
                        LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH,
-                       TFT_WIDTH, TFT_HEIGHT, (unsigned)buf_size_bytes);
+                       TFT_WIDTH, TFT_HEIGHT, (unsigned)buf_size_bytes, bufMem);
 }
 
 void DisplayManager::loop() {
