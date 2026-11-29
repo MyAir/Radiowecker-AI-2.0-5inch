@@ -42,10 +42,13 @@ param(
     [ValidateSet("run","upload","uploadfs","monitor","clean")]
     [string]$Target = "run",
 
-    [ValidateSet("matouch5")]
+    [ValidateSet("matouch5","matouch5_ota","matouch5_legacy","matouch5_legacy_ota")]
     [string]$Environment = "matouch5",
 
-    [string]$LogFile = ""
+    [string]$LogFile = "",
+
+    # Overrides upload_port, e.g. the device IP for OTA when mDNS fails
+    [string]$UploadPort = ""
 )
 
 Set-StrictMode -Version Latest
@@ -72,7 +75,8 @@ try {
     # ── Stop running serial monitors (by PID) before USB upload ───────────────
     # The monitor is launched as platformio.exe/pio.exe + python.exe, so match on
     # the command line instead of killing pio.exe by image name.
-    if ($Target -in @("upload", "uploadfs")) {
+    # OTA uploads do not touch the COM port, so only stop monitors for USB uploads
+    if ($Target -in @("upload", "uploadfs") -and $Environment -notmatch '_ota$') {
         $monitors = Get-CimInstance Win32_Process |
             Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'device\s+monitor|-t\s+monitor' }
         foreach ($m in $monitors) {
@@ -88,6 +92,7 @@ try {
     } else {
         @("run", "-e", $Environment, "-t", $Target)
     }
+    if ($UploadPort) { $pioArgs += @("--upload-port", $UploadPort) }
 
     Write-Host "[build.ps1] env=$Environment target=$Target" -ForegroundColor Cyan
     Write-Host "[build.ps1] $pio $($pioArgs -join ' ')" -ForegroundColor Cyan

@@ -52,7 +52,7 @@ public:
             cfg.pin_d15 = TFT_R4_PIN;
 
             // Timings from the manufacturer's LovyanGFX demo
-            cfg.freq_write        = 16000000;
+            cfg.freq_write        = TFT_PCLK_HZ;
             cfg.hsync_polarity    = 0;
             cfg.hsync_front_porch = 8;
             cfg.hsync_pulse_width = 4;
