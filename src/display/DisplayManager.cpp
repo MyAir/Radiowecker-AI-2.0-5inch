@@ -47,7 +47,7 @@ void DisplayManager::begin() {
     // buffer in internal RAM (keeps rendering off the PSRAM bus that the
     // panel DMA scans); the flush callback pushes it into the panel
     // framebuffer via writePixels(). Falls back to PSRAM if internal RAM is short.
-    constexpr uint32_t BUF_LINES = 40;   // 40 lines x 800 px x 2 B = 64 kB
+    constexpr uint32_t BUF_LINES = 20;   // 20 lines x 800 px x 2 B = 32 kB (internal RAM is scarce while an alarm plays)
     const size_t buf_size_bytes  = (size_t)TFT_WIDTH * BUF_LINES * sizeof(lv_color16_t);
 
     void* draw_buf1 = heap_caps_malloc(buf_size_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);

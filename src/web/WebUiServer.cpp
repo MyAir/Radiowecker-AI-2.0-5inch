@@ -271,8 +271,6 @@ extern "C" {
     extern volatile uint32_t rw_vs_min_gap;
     extern volatile uint32_t rw_vs_max_gap;
     extern volatile uint32_t rw_vs_dev[4];
-    extern volatile int32_t  rw_vs_flagset;
-    extern volatile int32_t  rw_vs_err[4];
 }
 
 void WebUiServer::_apiDisplay() {
@@ -286,8 +284,6 @@ void WebUiServer::_apiDisplay() {
     dev["500usTo2ms"] = rw_vs_dev[2];
     dev["over2ms"]    = rw_vs_dev[3];
     doc["audioPlaying"] = _audio->isPlaying();
-    doc["isrFlagSet"]   = rw_vs_flagset;   // index into the tried flag sets; last index = stock fallback, -1 = none allocated (display restart dead!)
-    doc["isrErr"]       = String(rw_vs_err[0]) + "," + String(rw_vs_err[1]) + "," + String(rw_vs_err[2]);
     if (_server.hasArg("reset")) {
         rw_vs_count = 0; rw_vs_min_gap = 0xFFFFFFFFu; rw_vs_max_gap = 0;
         for (int i = 0; i < 4; ++i) rw_vs_dev[i] = 0;

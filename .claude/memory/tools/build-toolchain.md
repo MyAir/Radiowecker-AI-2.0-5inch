@@ -33,11 +33,12 @@
 
 ## 2026-11-29 — VSYNC back porch (verified visually on the alarm panel via Settings > Debug)
 - `vsync_back_porch` in `include/lgfx_config.h`: 8 = baseline glitch, 24 worse than 40, 40 best (frame ≈29.07 ms, cold start OK), 100 worse (≈32.4 ms). Keep 40. Glitch is smaller but not gone.
-- LVGL draw buffer moved from 2x160 KB PSRAM to 1x64 KB internal RAM (`DisplayManager.cpp`): glitch unchanged, settings menu feels smoother; internal heap ~127 KB free. Audio is already pinned to core 0 (nothing to move). Next: diagnostics to find the trigger (decoder vs I2S vs panel redraws).
+- LVGL draw buffer: 2x160 KB PSRAM -> 1x64 KB internal made settings feel smoother but left only ~10 KB internal heap during an alarm (min 6 KB!); final size 1x32 KB (20 lines): ~43 KB min free during an alarm, idle ~158 KB. Audio is already pinned to core 0 (nothing to move).
+- ROOT CAUSE of the playback glitch (diagnostic modes, since removed): panel redraws alone = stable; MP3 decoding with muted I2S = glitch; so the decoder, not I2S. libmad state (~35 KB malloc) sat in PSRAM; `AudioPlayer::_newMp3` now pre-allocates it in internal RAM via `AudioGeneratorMP3(preallocateSpace, size)` -> only a barely visible glitch left. Watch internal heap (`/api/status` heapFree) when adding features.
 - Tried, no visible effect (reverted): SD mount from a core-0 task (SDMMC ISR on core 0) plus a 16 KB internal-RAM read-ahead buffer for SD playback.
 
 ## 2026-11-29 — VSYNC ISR priority experiment: dead end (verified over USB)
-- Patched LovyanGFX allocation (`scripts/patch_lovyangfx.py`, `-D LCD_ISR_HIGH_PRIORITY`) with error capture: level 3/2 and level 1 IRAM, shared or exclusive, all return `ESP_ERR_NOT_FOUND` (261) on this stack; only the stock shared level-1 allocation works. The earlier frames=0 was the old patch ignoring that failure. Flag removed; counters stay (`/api/display`: frames, jitter, `isrFlagSet`, `isrErr`).
+- Patched LovyanGFX allocation with error capture: level 3/2 and level 1 IRAM, shared or exclusive, all return `ESP_ERR_NOT_FOUND` (261) on this stack; only the stock shared level-1 allocation works. The earlier frames=0 was the old patch ignoring that failure. The experiment code is removed; `scripts/patch_lovyangfx.py` now only adds counters (`/api/display`: frames, min/max gap, jitter buckets).
 - Playback jitter with the stock ISR: 100-500 µs, max gap ~0.6 ms vs <100 µs idle.
 - Upload speed 921600 works again over USB (the earlier failure was transient).
 

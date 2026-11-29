@@ -70,6 +70,7 @@ public:
     /** Monotonic counter incremented each time metadata changes. */
     uint32_t metadataVersion() const { return _metaVersion; }
 
+
 private:
     enum CmdType : uint8_t {
         CMD_PLAY_FILE,
@@ -90,6 +91,8 @@ private:
     void        _handleCmd(const Cmd& c);
     void        _stopInternal();
     void        _applyGain();
+    AudioGenerator* _newMp3();
+    void*       _mp3Mem = nullptr;
 
     AudioGenerator*        _mp3     = nullptr;
     AudioFileSource*       _src     = nullptr;

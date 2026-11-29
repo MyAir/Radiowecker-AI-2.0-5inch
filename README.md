@@ -55,12 +55,15 @@ assets, MP3s) lives on the SD card. The code is migrated from the 4.3" Radioweck
   under-voltage the SHT31 answers on the bus but returns invalid measurements (temperature and humidity show `--`). Do not copy `/iaq_baseline.json` from another sensor:
   a foreign baseline makes the SGP30 report wrong CO₂/TVOC values for hours. `http://<deviceName>.local/api/sensors` shows an I2C scan and
   raw sensor data for diagnosis.
-- **Display glitch while audio plays:** the RGB panel is scanned from PSRAM, which the MP3 decoder competes for.
-  A 15 MHz pixel clock on the arduino-esp32 2.0.17 stack is the current compromise. LovyanGFX divides 240 MHz, so only 16 / 15 / 12 MHz give a clean
-  clock: 12 MHz makes the panel show its colour test pattern, 14 MHz (fractional divider) did so after a cold power-up, 16 MHz glitches more.
-  The vertical back porch is 40 lines (`include/lgfx_config.h`): it gives the LovyanGFX VSYNC interrupt more time to restart the DMA.
-  Tested on the alarm panel: 40 was best, 24 and 8 were worse, 100 was worse again. A glitch remains during playback.
-  The VSYNC interrupt cannot be given a higher priority (`esp_intr_alloc` returns `ESP_ERR_NOT_FOUND` for every level 2/3, IRAM or exclusive request).
+- **Display glitch while audio plays:** the RGB panel is scanned from PSRAM, and the MP3 decoder competed for that bus.
+  What fixed it (alarm-panel test, mp3 playing: only a barely visible glitch left):
+  - The libmad decoder state (~35 KB, a plain `malloc` that lands in PSRAM above 16 KB) is now allocated in internal RAM (`AudioPlayer::_newMp3`). Diagnostic runs showed the glitch comes from the decoding itself, not from I2S output and not from the alarm panel's redraws.
+  - LVGL renders into a 32 KB internal-RAM draw buffer instead of 2 × 160 KB in PSRAM (`DisplayManager.cpp`). A larger buffer left only ~10 KB of internal heap during an alarm; this size keeps ~43 KB free.
+  - The vertical back porch is 40 lines (`include/lgfx_config.h`): 8 and 24 were worse, 100 was worse again.
+  - 15 MHz pixel clock. LovyanGFX divides 240 MHz, so only 16 / 15 / 12 MHz give a clean clock: 12 MHz makes the panel show its colour test pattern, 14 MHz (fractional divider) did so after a cold power-up, 16 MHz glitches more.
+
+  No effect (not used): SD read-ahead buffer, mounting the SD card from a core-0 task. The VSYNC interrupt cannot be given a higher priority
+  (`esp_intr_alloc` returns `ESP_ERR_NOT_FOUND` for every level 2/3, IRAM or exclusive request).
   `http://<deviceName>.local/api/display` shows the VSYNC interrupt count and jitter (`?reset=1` clears them).
 
 ## Software stack

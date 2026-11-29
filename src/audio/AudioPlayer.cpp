@@ -311,7 +311,7 @@ void AudioPlayer::_handleCmd(const Cmd& c) {
             // anyway, so the buffer would provide no real benefit.
             // libmad reads ~1536 B per Input() call (~10 ms at SD speed),
             // well within the WDT window between each vTaskDelay(1).
-            auto* mp3 = new AudioGeneratorMP3();
+            auto* mp3 = _newMp3();
             if (!mp3->begin(_src, _out)) {
                 serial_safe_println("[Audio] MP3 begin failed (file)");
                 delete mp3;
@@ -446,7 +446,7 @@ void AudioPlayer::_handleCmd(const Cmd& c) {
             icy->RegisterMetadataCB(_audioStatusCb, this);
             _buf = new AudioFileSourceBuffer(_src, _bufMem, STREAM_BUF_BYTES);
 
-            auto* mp3 = new AudioGeneratorMP3();
+            auto* mp3 = _newMp3();
             if (!mp3->begin(_buf, _out)) {
                 serial_safe_println("[Audio] MP3 begin failed (stream)");
                 delete mp3;
@@ -472,12 +472,27 @@ void AudioPlayer::_applyGain() {
     _out->SetGain(g);
 }
 
+// The decoder state (libmad frame/synth, ~35 KB) is a plain malloc inside the
+// library, which lands in PSRAM above 16 KB. Keeping it in internal RAM takes
+// the decoder's per-frame filter work off the PSRAM bus the display DMA scans.
+AudioGenerator* AudioPlayer::_newMp3() {
+    constexpr int sz = AudioGeneratorMP3::preAllocSize();
+    _mp3Mem = heap_caps_malloc(sz, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!_mp3Mem) {
+        serial_safe_printf("[Audio] no internal RAM for the decoder (%d B), using default malloc\n", sz);
+        return new AudioGeneratorMP3();
+    }
+    serial_safe_printf("[Audio] decoder state in internal RAM (%d B)\n", sz);
+    return new AudioGeneratorMP3(_mp3Mem, sz);
+}
+
 void AudioPlayer::_stopInternal() {
     if (_mp3) {
         if (_mp3->isRunning()) _mp3->stop();
         delete _mp3;
         _mp3 = nullptr;
     }
+    if (_mp3Mem) { free(_mp3Mem); _mp3Mem = nullptr; }
     delete _buf; _buf = nullptr;
     delete _src; _src = nullptr;
     if (_bufMem) { free(_bufMem); _bufMem = nullptr; }
