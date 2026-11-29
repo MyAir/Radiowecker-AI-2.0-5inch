@@ -19,7 +19,13 @@
 - Board now sits on the strong supply, NOT connected to the PC: serial output is unavailable. Flash only with OTA (`-Environment matouch5_ota`); do not use `-Target upload` over USB or serial capture unless the user says the board is back on the PC USB. Tell the user when a USB connection is needed (e.g. a firmware without WiFi/OTA, or a boot crash that needs the serial log)
 - Without serial, verify with `Test-Connection radiowecker5.local` (device back online after the OTA reboot) and with what the user sees on screen (status line shows the name + IP)
 
-## 2026-11-29 — WARNING: the two stacks share ONE package folder
+## 2026-11-29 — OTA screen tears during the transfer (accepted, user: "Leave as it is")
+- Cause: each 4 KB flash sector erase/write in `Update` disables the CPU cache; the panel DMA cannot read the PSRAM framebuffer meanwhile, so the OTA screen tears almost continuously (~25 s). Not fixable without a framebuffer outside PSRAM. Offered and declined: dim backlight + simpler screen, or backlight off during the transfer.
+
+## 2026-11-29 — Environments: ONLY `matouch5` (USB, default) and `matouch5_ota` (WiFi)
+- RENAMED 2026-11-29 (user: "The code is no longer legacy code"): formerly `matouch5_legacy` / `matouch5_legacy_ota`. All older notes in the memory files that say `matouch5_legacy*` mean these envs; older notes that say plain `matouch5` / `matouch5_ota` / pioarduino / 3.2.1 / ESP8266Audio 2.4.3 refer to the REMOVED pioarduino stack (it did not compile with the migrated code and glitched worse).
+- Stack: espressif32 5.4.0 / arduino-esp32 2.0.17 / ESP8266Audio 1.9.9. `[common]` in platformio.ini holds the shared settings; `build.ps1` accepts only the two envs (default `matouch5`). `patch_esp8266audio.py` (PDM stub, IDF 5 only) and the IDF 5 watchdog branch in AudioPlayer were removed.
+- The old shared-package-folder warning no longer applies (only one stack left). If the framework folder is ever damaged: delete `~/.platformio/packages/framework-arduinoespressif32` and rebuild (~3 min re-download).
 - `matouch5` (pioarduino, framework 3.2.1 zip) and `matouch5_legacy` (framework 2.0.17 git) both use `~/.platformio/packages/framework-arduinoespressif32`. Building `matouch5` after `matouch5_legacy` made PlatformIO re-install 3.2.1 into that folder and the build failed with missing headers / "Permission denied" (the legacy checkout survived and `matouch5_legacy` still builds, verified)
 - Therefore: develop and flash ONLY with `matouch5_legacy` / `matouch5_legacy_ota` (default env). The migrated reference code needs the 2.0.17 stack anyway. Treat `matouch5` / `matouch5_ota` as unmaintained (not verified with the migrated code); if the framework folder is ever damaged: delete `~/.platformio/packages/framework-arduinoespressif32` and rebuild the legacy env (~3 min re-download)
 

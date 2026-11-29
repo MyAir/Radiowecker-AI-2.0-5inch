@@ -68,8 +68,9 @@ assets, MP3s) lives on the SD card. The code is migrated from the 4.3" Radioweck
 
 ## Software stack
 
-The code runs on the stack of the reference project: **espressif32 5.4.0 / arduino-esp32 2.0.17** (environment `matouch5_legacy`).
-Newer arduino-esp32 3.x (pioarduino) showed a much worse display glitch during playback.
+The code runs on the stack of the reference project: **espressif32 5.4.0 / arduino-esp32 2.0.17**. Two environments exist, both on this stack:
+`matouch5` (USB, default) and `matouch5_ota` (WiFi). The newer pioarduino stack (arduino-esp32 3.x) showed a much worse display glitch
+during playback and was removed.
 
 | Library | Version | Purpose |
 |---------|---------|---------|
@@ -92,7 +93,7 @@ include/
 └── sd_compat.h         ← maps the reference code's `SD` onto SD_MMC
 scripts/
 ├── patch_lvgl.py           ← stubs ARM-only assembly in LVGL (needed on Xtensa)
-└── patch_esp8266audio.py   ← stubs the unused PDM output (only needed on ESP-IDF 5)
+└── patch_lovyangfx.py      ← adds the VSYNC interrupt counters shown at /api/display
 src/
 ├── main.cpp                ← setup / loop, wiring of all modules
 ├── config.h, AppConfig.*   ← defaults and /config.json handling
@@ -106,7 +107,7 @@ src/
 ├── weather/                ← WeatherManager
 └── web/                    ← WebUiServer (REST API + SPA from SD)
 partitions.csv          ← 16 MB: OTA×2 + LittleFS
-platformio.ini          ← envs matouch5_legacy (default), matouch5_legacy_ota, matouch5 / matouch5_ota (pioarduino, unmaintained)
+platformio.ini          ← envs matouch5 (default, USB) and matouch5_ota (WiFi)
 .claude/tools/build.ps1 ← build / upload / monitor helper
 ```
 
@@ -129,9 +130,9 @@ Use the helper script (it wraps `pio`, stops a running serial monitor before a U
 returns pio's exit code). The system execution policy usually blocks scripts, so run it with `-ExecutionPolicy Bypass`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1                                          # build (matouch5_legacy)
+powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1                                          # build (matouch5)
 powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target upload                           # flash over USB (CP2104)
-powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target upload -Environment matouch5_legacy_ota   # flash over WiFi
+powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target upload -Environment matouch5_ota   # flash over WiFi
 powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target monitor                          # serial monitor, 115200
 ```
 
@@ -142,8 +143,8 @@ powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target monit
 ### OTA (over-the-air) flashing
 
 - The device joins the WiFi from `/wifi.json` and announces itself as `<deviceName>.local` (port 3232, no password).
-- The first firmware that contains WiFi/OTA must be flashed over USB; afterwards use `matouch5_legacy_ota`.
-- If the name does not resolve, pass the IP: `build.ps1 -Target upload -Environment matouch5_legacy_ota -UploadPort 192.168.x.y`.
+- The first firmware that contains WiFi/OTA must be flashed over USB; afterwards use `matouch5_ota`.
+- If the name does not resolve, pass the IP: `build.ps1 -Target upload -Environment matouch5_ota -UploadPort 192.168.x.y`.
 - A firmware that crashes before reaching the main loop cannot be fixed over OTA: connect the board to the PC and flash over USB.
 
 ### Toolchain notes
@@ -152,5 +153,3 @@ powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target monit
   click 8.3 breaks esptool 5 in the bootloader step.
 - `build.ps1` forces UTF-8 for Python output; esptool's progress bar otherwise crashes on piped output and uploads hang.
 - Only one program can hold the COM port: close any other serial monitor before a USB upload.
-- `matouch5_legacy` (framework 2.0.17) and `matouch5` (pioarduino, framework 3.2.1) share the same framework package folder; building
-  both alternately makes PlatformIO re-install it. Use only `matouch5_legacy` for development.

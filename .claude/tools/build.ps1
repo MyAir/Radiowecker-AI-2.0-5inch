@@ -14,7 +14,7 @@
     PIO target: run (default), upload, uploadfs, monitor, clean
 
 .PARAMETER Environment
-    PIO environment: matouch5 (default, USB)
+    PIO environment: matouch5 (default, USB) or matouch5_ota (WiFi)
     (Renamed from -Env to avoid shadowing the built-in $Env: provider.)
 
 .PARAMETER LogFile
@@ -42,7 +42,7 @@ param(
     [ValidateSet("run","upload","uploadfs","monitor","clean")]
     [string]$Target = "run",
 
-    [ValidateSet("matouch5","matouch5_ota","matouch5_legacy","matouch5_legacy_ota")]
+    [ValidateSet("matouch5","matouch5_ota")]
     [string]$Environment = "matouch5",
 
     [string]$LogFile = "",

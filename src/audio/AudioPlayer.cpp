@@ -10,7 +10,6 @@
 #include <AudioFileSourceICYStream.h>
 #include <AudioFileSourceBuffer.h>
 #include <AudioOutputI2S.h>
-#include <esp_arduino_version.h>
 #include <esp_task_wdt.h>
 
 // I2S output that refuses impossible sample rates. A bogus rate (seen after
@@ -63,17 +62,7 @@ void AudioPlayer::begin() {
     // (MP3 decode, blocking SD-SPI reads, libmad error-recovery loops).
     // Remove IDLE0 from task-WDT supervision so these don't trigger a
     // false panic.  IDLE1 on Core 1 still guards against genuine hangs.
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-    // ESP-IDF 5: esp_task_wdt_delete(idle) is not enough, the idle hook keeps
-    // feeding and logs "task not found"; reconfigure the watchdog instead.
-    esp_task_wdt_config_t wdtCfg = {};
-    wdtCfg.timeout_ms     = 5000;
-    wdtCfg.idle_core_mask = (1 << 1);   // Core 1 only
-    wdtCfg.trigger_panic  = true;
-    esp_task_wdt_reconfigure(&wdtCfg);
-#else
     esp_task_wdt_delete(xTaskGetIdleTaskHandleForCPU(0));
-#endif
 
     serial_safe_printf("[Audio] task started on core %d (I2S BCLK=%d LRCLK=%d DOUT=%d)\n",
                        AUDIO_TASK_CORE, I2S_BCLK_PIN, I2S_LRCLK_PIN, I2S_DOUT_PIN);
