@@ -3,9 +3,9 @@
 Firmware for the **Makerfabs Matouch ESP32-S3 Parallel TFT with Touch 5"** (E32S3RGB5),
 built with PlatformIO (pioarduino) + Arduino + LVGL 8.
 
-The project is being rebuilt from scratch for this board. The current firmware is a
-brightness-slider demo (based on the manufacturer's `Brightness_5inch` example) that
-proves display, touch and backlight work; the radio alarm clock features will be built on top of it.
+The project is being rebuilt for this board by gradually migrating code from the 4.3" Radiowecker project.
+Step 1 (done) is the graphics layer: LVGL 9 + LovyanGFX with a brightness-slider test screen that proves
+display, touch and backlight work. The radio alarm clock features will be built on top of it.
 
 - Manufacturer repo: <https://github.com/Makerfabs/Matouch_ESP32-S3_Parallel_TFT_with_Touch_5>
 - Manufacturer wiki: <https://wiki.makerfabs.com/Matouch_ESP32-S3_Parallel%20_TFT_with_Touch_5%27%27.html>
@@ -30,7 +30,7 @@ proves display, touch and backlight work; the radio alarm clock features will be
 | RGB green G0–G5 | 5, 6, 7, 15, 16, 4 | verified |
 | RGB blue B0–B4 | 8, 3, 46, 9, 1 | verified |
 | Display timing | porches 8, pulse width 4, polarity 0, pclk active-negative | verified |
-| Touch (I2C_NUM_1, 400 kHz) | SDA 17, SCL 18, RST 38, INT not connected (polled) | verified |
+| Touch (I2C_NUM_1, 400 kHz) | SDA 17, SCL 18, RST 38, INT not connected (polled); GT911 at address **0x14**, coordinates flipped 180° | verified |
 | Backlight (PWM) | 10 | verified, **inverted** |
 | microSD (SD_MMC 1-bit) | CMD 11, CLK 12, D0 13 | manufacturer demo, untested here |
 | I2S audio | DOUT 19, BCLK 20, LRC 2 | manufacturer demo, untested here |
@@ -38,30 +38,37 @@ proves display, touch and backlight work; the radio alarm clock features will be
 ### Backlight behaviour
 
 - The backlight is **active-low**: PWM duty 0 is brightest, maximum duty is dimmest.
-  The firmware inverts the value so the slider works naturally (left = dim, right = bright).
-- The **minimum usable level is 40** (of 1023). Below that the screen goes (nearly) black,
-  so the slider range is limited to 40–1023.
-- 10-bit PWM at 5 kHz.
+  LovyanGFX's `Light_PWM` is configured with `invert = true`, so `setBrightness(255)` is full brightness.
+- The **minimum usable level is 10** (of 255, about 40 of 1023). Below that the screen goes (nearly) black,
+  so `DisplayManager::setBrightness()` clamps to it and the slider range is 10–255.
+- PWM at 5 kHz.
 
 ## Software Stack
 
 | Component | Version / purpose |
 |-----------|-------------------|
 | pioarduino platform | 54.03.21 (arduino-esp32 3.2.1) |
-| moononournation/GFX Library for Arduino | ^1.6.0 (resolved 1.7.0) — RGB panel driver |
-| tamctec/TAMC_GT911 | ^1.0.2 — touch |
-| lvgl/lvgl | 8.3.11 — UI (`include/lv_conf.h`) |
+| lovyan03/LovyanGFX | 1.2.7 — RGB panel driver + backlight PWM |
+| lvgl/lvgl | 9.2.2 — UI (`include/lv_conf.h`, PSRAM allocator in `src/display/lv_alloc.cpp`) |
+
+The GT911 touch controller is polled manually over `Wire1` in `DisplayManager` (no touch library).
 
 ## Project Structure
 
 ```
 include/
-└── lv_conf.h           ← LVGL 8.3.11 configuration (16-bit colour, no byte swap)
-lib/
-└── ui/                 ← SquareLine Studio export (do not edit by hand)
+├── HardwareConfig.h    ← all pin/address definitions
+├── lgfx_config.h       ← LovyanGFX LGFX class (RGB panel + backlight)
+├── lv_conf.h           ← LVGL 9.2.2 configuration
+└── lv_alloc.h
+scripts/
+└── patch_lvgl.py       ← stubs ARM-only assembly in LVGL (needed on Xtensa)
 src/
-├── main.cpp            ← display, LVGL, touch input, backlight control
-└── touch.h             ← GT911 init/reset
+├── main.cpp
+└── display/
+    ├── DisplayManager.{h,cpp}   ← LovyanGFX + LVGL init, flush, GT911 polling, brightness
+    ├── BrightnessScreen.{h,cpp} ← brightness slider test screen
+    └── lv_alloc.cpp             ← LVGL allocator (internal RAM, PSRAM fallback)
 partitions.csv          ← 16 MB: OTA×2 + LittleFS
 platformio.ini          ← env `matouch5`
 .claude/tools/build.ps1 ← build/upload/monitor helper
@@ -93,6 +100,6 @@ powershell -ExecutionPolicy Bypass -File .\.claude\tools\build.ps1 -Target clean
 
 ## UI
 
-The UI is designed in SquareLine Studio and exported to `lib/ui/` — do not edit those files manually.
-App behaviour is added in `src/main.cpp` (for example the slider's backlight callback and
-its 40–1023 range, which is set in code so a re-export does not overwrite it).
+Screens are built directly with the LVGL 9 API in `src/display/` (one class per screen, callbacks wired
+in `main.cpp`). `BrightnessScreen` is the current test screen: a slider (10–255) that sets the backlight
+through `DisplayManager::setBrightness()`.

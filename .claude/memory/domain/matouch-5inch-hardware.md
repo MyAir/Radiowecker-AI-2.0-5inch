@@ -15,17 +15,21 @@ Sources: manufacturer GitHub repo (example/LovyanGFX_demo, SD_demo, display_and_
 - G0..G5 = 5, 6, 7, 15, 16, 4
 - B0..B4 = 8, 3, 46, 9, 1
 - Timing: hsync/vsync polarity 0; front porch 8, pulse width 4, back porch 8 (both axes); Arduino_GFX `pclk_active_neg=1` (LovyanGFX `pclk_idle_high=1`); 16 MHz pixel clock
-- LovyanGFX alternative (manufacturer demo, NOT used in current firmware): Bus_RGB d0..d4=B0..B4, d5..d10=G0..G5, d11..d15=R0..R4, pin_henable=DE; Panel_RGB memory/panel 800x480, offsets 0, `config_detail().use_psram = 1`
+- LovyanGFX config used by the firmware (`include/lgfx_config.h`, from the manufacturer demo): Bus_RGB d0..d4=B0..B4, d5..d10=G0..G5, d11..d15=R0..R4, pin_henable=DE; Panel_RGB memory/panel 800x480, offsets 0, `config_detail().use_psram = 1`
 
 ## 2026-11-29 — Backlight
-- GPIO 10, active-low PWM (duty 0 = brightest), usable level range 40..1023 — details in `domain/brightness-slider-app.md`
+- GPIO 10, active-low PWM (duty 0 = brightest), usable level range 10..255 (≈40..1023 on a 10-bit scale) — details in `domain/brightness-slider-app.md`
 - Manufacturer LovyanGFX demo does not use Light_PWM (commented out, pin_bl = GPIO 10); its Arduino_GFX demo fades with `ledcSetup(ch, 50000 Hz, 8 bit)`
 
 ## 2026-11-29 — Touch (GT911) — verified
 - I2C port I2C_NUM_1, SDA=17, SCL=18, 400 kHz, RST=38, INT not connected (-1, polling mode)
 - Resolution 800x480 (board v1.3; boards v1.1/v1.2 use INT=38, RST=NC, 480x272 — ignore)
 - Reset sequence: RST LOW 500 ms, HIGH 500 ms, then init
-- GT911 I2C address 0x5D (alt 0x14) — TAMC_GT911 handles it
+- GT911 I2C address on this board: **0x14** (verified by I2C probe; configured range already 800x480). 0x5D (assumed from the 4.3" project) does NOT answer — a hardcoded 0x5D made touch silently dead
+- `DisplayManager::_initGT911()` probes 0x5D then 0x14 and logs `[Touch] GT911 at 0x14, configured range 800x480`
+- Coordinates: panel is mounted 180° rotated vs the GT911 → `x = 800 - rawX`, `y = 480 - rawY` (what TAMC_GT911 `ROTATION_NORMAL` did); on the 4.3" board raw coordinates were used directly
+- Read registers with a plain STOP between address write and read (like TAMC), not a repeated start
+- TAMC_GT911 library notes: its `setResolution()` config rewrite uses a buggy checksum (uninitialised var) and likely never took effect — not needed, GT911 is already configured 800x480
 
 ## 2026-11-29 — microSD (SD_MMC, NOT SPI) — from manufacturer SD_demo, not yet tested here
 - SD_MMC 1-bit mode: CMD=11, CLK=12, D0=13

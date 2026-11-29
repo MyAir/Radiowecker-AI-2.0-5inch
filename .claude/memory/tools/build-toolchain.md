@@ -19,10 +19,15 @@
 - Reset the board by pulling DTR low and then back high on the serial port (COM3, CP2104 bridge)
 - Why: no need to press the reset button or replug USB; useful to restart the firmware (e.g. after a monitor session) without reflashing. Source: user
 
+## 2026-11-29 — Reading serial output non-interactively (verified)
+- Use pyserial from PlatformIO's Python: `penv\Scripts\python.exe` with `serial.Serial('COM3', 115200, timeout=0.2)`; pulse `s.rts = True` then `False` (DTR False) to reset the board, then read for N seconds and print — captures the boot log without a monitor session
+- Port must be free (build.ps1 stops monitors on upload); do not leave the script running, it holds COM3
+
 ## 2026-11-29 — Platform & libraries (working stack)
 - platform: pioarduino `https://github.com/pioarduino/platform-espressif32/archive/refs/tags/54.03.21-new.zip` (arduino-esp32 3.2.1, cached in ~/.platformio, works offline)
 - board `esp32-s3-devkitc-1`, `board_build.arduino.memory_type = qio_opi`, `board_build.psram_type = opi`, 16MB flash, `partitions.csv`
 - Serial via CP2104 UART bridge (COM3), no `ARDUINO_USB_CDC_ON_BOOT`; upload 921600 works (~6 s for 650 KB)
-- libs: `moononournation/GFX Library for Arduino @ ^1.6.0` (resolved 1.7.0), `tamctec/TAMC_GT911 @ ^1.0.2`, `lvgl/lvgl @ 8.3.11`
-- lv_conf.h in `include/` + build flags `-I include -D LV_CONF_INCLUDE_SIMPLE`; SquareLine export lives in `lib/ui`
+- libs: `lovyan03/LovyanGFX @ 1.2.7`, `lvgl/lvgl @ 9.2.2` (since migration step 1; before: Arduino_GFX 1.7 + TAMC_GT911 + LVGL 8.3.11)
+- lv_conf.h in `include/` + build flags `-I include -D LV_CONF_INCLUDE_SIMPLE -D LGFX_USE_V1`, `lib_archive = no`, `extra_scripts = pre:scripts/patch_lvgl.py`
+- Build flags also set `ARDUINO_USB_CDC_ON_BOOT=0` / `ARDUINO_USB_MODE=0`; build takes ~95 s from scratch, ~10 s incremental; RAM 7.4%, flash 12.3%
 - Build warning (harmless): partition `littlefs` has subtype spiffs (0x82) in partitions.csv

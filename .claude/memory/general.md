@@ -12,7 +12,8 @@
 
 ## 2026-11-29 — Current repo state
 - Migrated to pioarduino (env `matouch5`, arduino-esp32 3.2.1); old 4.3" code, `include/HardwareConfig.h`, LovyanGFX config and `scripts/` patches were deleted
-- Firmware is currently the brightness-slider app (backlight inverted, minimum level 40): see `domain/brightness-slider-app.md`
+- Firmware is currently the graphics test (LVGL 9 + LovyanGFX brightness slider, backlight inverted, minimum 10/255): see `domain/brightness-slider-app.md`
+- Plan: gradually migrate code from `reference-project/Radiowecker-AI-2.0` (4.3" project: LVGL 9.2.2 + LovyanGFX 1.2.7, screens in code, fonts, audio, sensors, WiFi, web UI). Step 1 = graphics layer (done); each step adapts pins to the 5" board (`include/HardwareConfig.h`)
 - Build/upload workflow and fixes: see `tools/build-toolchain.md`
 - Old 4.3" code is still in git (`ab10024 Initial commit`) and in `reference-project/Radiowecker-AI-2.0`
 - 4.3" pin assignments (backlight 44, SPI SD, I2S) do not apply to the 5" board — use `domain/matouch-5inch-hardware.md`
