@@ -1,0 +1,19 @@
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# Build output
+build/
+
+# reference-project
+reference-project/
+
+# VS Code
+.vscode/
+
+# macOS
+.DS_Store
+
+# Credentials — never commit WiFi passwords
+data/config.json
